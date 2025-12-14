@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Kiks Adventure</title>
+
+  <!-- PWA -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#87CEEB">
+
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #87CEEB;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<script>
+/* ===== CANVAS ===== */
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener("resize", resize);
+resize();
+
+/* ===== IMAGES ===== */
+const playerImg = new Image();
+playerImg.src = "images/player.png";
+
+const bgImg = new Image();
+bgImg.src = "images/background.png";
+
+/* ===== CONSTANTES ===== */
+const gravity = 0.6;
+const maxLife = 3;
+
+/* ===== CAMERA ===== */
+const camera = { x: 0 };
+
+/* ===== JOUEUR ===== */
+let life = maxLife;
+let coins = 0;
+
+const player = {
+  x: 150,
+  y: 0,
+  w: 64,
+  h: 64,
+  vx: 0,
+  vy: 0,
+  speed: 9,
+  jump: 14,
+  onGround: false,
+  flip: false
+};
+
+/* ===== ATTAQUE ===== */
+const attack = { active: false, timer: 0, duration: 10 };
+
+/* ===== PLATEFORMES ===== */
+const platforms = [];
+for (let i = 0; i < 50; i++) {
+  platforms.push({
+    x: i * 350,
+    y: canvas.height - 120,
+    w: 250,
+    h: 20
+  });
+}
+
+/* ===== PIECES ===== */
+const coinsList = [];
+for (let i = 0; i < 40; i++) {
+  coinsList.push({
+    x: 300 + i * 300,
+    y: canvas.height - 300,
+    r: 10,
+    taken: false
+  });
+}
+
+/* ===== ENNEMIS ===== */
+const enemies = [];
+function createEnemy(x, strong=false) {
+  return {
+    x,
+    y: canvas.height - 180,
+    w: 50,
+    h: 50,
+    dir: Math.random() < 0.5 ? -1 : 1,
+    speed: strong ? 2 : 1.2,
+    life: strong ? 2 : 1,
+    strong,
+    alive: true
+  };
+}
+
+for (let i = 0; i < 20; i++) {
+  enemies.push(createEnemy(600 + i * 500, i % 5 === 0));
+}
+
+/* ===== COLLISION ===== */
+function hit(a, b) {
+  return (
+    a.x < b.x + b.w &&
+    a.x + a.w > b.x &&
+    a.y < b.y + b.h &&
+    a.y + a.h > b.y
+  );
+}
+
+/* ===== RESET ===== */
+function resetPlayer() {
+  player.x = 150;
+  player.y = 0;
+  player.vx = 0;
+  player.vy = 0;
+  life = maxLife;
+  camera.x = 0;
+}
+
+/* ===== UPDATE ===== */
+function update() {
+  player.vy += gravity;
+  player.x += player.vx;
+  player.y += player.vy;
+  player.onGround = false;
+
+  // plateformes
+  platforms.forEach(p => {
+    if (
+      player.vy >= 0 &&
+      player.x + player.w > p.x &&
+      player.x < p.x + p.w &&
+      player.y + player.h > p.y &&
+      player.y + player.h < p.y + p.h + 20
+    ) {
+      player.y = p.y - player.h;
+      player.vy = 0;
+      player.onGround = true;
+    }
+  });
+
+  // chute mortelle
+  if (player.y > canvas.height + 200) resetPlayer();
+
+  // caméra
+  camera.x = player.x - canvas.width / 2;
+
+  // attaque
+  if (attack.active) {
+    attack.timer++;
+    if (attack.timer > attack.duration) {
+      attack.active = false;
+      attack.timer = 0;
+    }
+  }
+
+  // ennemis
+  enemies.forEach(e => {
+    if (!e.alive) return;
+
+    e.x += e.speed * e.dir;
+    if (Math.random() < 0.01) e.dir *= -1;
+
+    if (hit(player, e)) {
+      life -= e.strong ? 2 : 1;
+      resetPlayer();
+    }
+
+    if (attack.active) {
+      const box = {
+        x: player.flip ? player.x - 40 : player.x + player.w,
+        y: player.y + 20,
+        w: 40,
+        h: 40
+      };
+      if (hit(box, e)) {
+        e.life--;
+        attack.active = false;
+        if (e.life <= 0) e.alive = false;
+      }
+    }
+  });
+
+  // pièces
+  coinsList.forEach(c => {
+    if (!c.taken && hit(player, { x:c.x, y:c.y, w:c.r*2, h:c.r*2 })) {
+      c.taken = true;
+      coins++;
+    }
+  });
+}
+
+/* ===== DRAW ===== */
+function draw() {
+  ctx.drawImage(bgImg, 0, 0, canvas.width, canvas.height);
+
+  // plateformes
+  ctx.fillStyle = "#654321";
+  platforms.forEach(p => {
+    ctx.fillRect(p.x - camera.x, p.y, p.w, p.h);
+  });
+
+  // pièces
+  ctx.fillStyle = "gold";
+  coinsList.forEach(c => {
+    if (!c.taken) {
+      ctx.beginPath();
+      ctx.arc(c.x - camera.x, c.y, c.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+
+  // ennemis
+  enemies.forEach(e => {
+    if (!e.alive) return;
+    ctx.fillStyle = e.strong ? "purple" : "red";
+    ctx.fillRect(e.x - camera.x, e.y, e.w, e.h);
+  });
+
+  // joueur
+  ctx.save();
+  if (player.flip) ctx.scale(-1, 1);
+  ctx.drawImage(
+    playerImg,
+    player.flip ? -player.x + camera.x - player.w : player.x - camera.x,
+    player.y,
+    player.w,
+    player.h
+  );
+  ctx.restore();
+
+  // UI
+  ctx.fillStyle = "black";
+  ctx.font = "20px Arial";
+  ctx.fillText("❤ ".repeat(life), 20, 30);
+  ctx.fillText("🪙 " + coins, 20, 60);
+}
+
+/* ===== LOOP ===== */
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+
+/* ===== CONTROLES CLAVIER ===== */
+document.addEventListener("keydown", e => {
+  if (e.key === "ArrowRight") { player.vx = player.speed; player.flip = false; }
+  if (e.key === "ArrowLeft") { player.vx = -player.speed; player.flip = true; }
+  if (e.key === "ArrowUp" && player.onGround) player.vy = -player.jump;
+  if (e.key === " ") attack.active = true;
+});
+
+document.addEventListener("keyup", e => {
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") player.vx = 0;
+});
+</script>
+
+<!-- SERVICE WORKER -->
+<script>
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js");
+}
+</script>
+
+</body>
+</html>
